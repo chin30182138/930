@@ -106,5 +106,5 @@ module.exports = async function handler(req, res) {
     }
 };
 
-// Vercel：允許最長 60 秒（長報告常需 20–40 秒）
-module.exports.config = { maxDuration: 60 };
+// Vercel：允許最長 300 秒（Grok 長報告約需 2 分鐘）
+module.exports.config = { maxDuration: 300 };
