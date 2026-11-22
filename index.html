@@ -591,7 +591,7 @@
         $('#reportMeta').textContent = metaParts.join('　·　');
         $('#analysisSubTitle').textContent = '正在推演牌組…';
         $('#webScoresAndTags').innerHTML = '';
-        $('#result').innerHTML = '<div class="notice notice-info">AI 正在撰寫報告，約需 20–60 秒，請稍候…</div>';
+        $('#result').innerHTML = '<div class="notice notice-info">AI 正在撰寫報告，約需 1–2 分鐘（性愛主題較久），請稍候…</div>';
         $('#copy').disabled = true;
         $('.result-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -599,7 +599,7 @@
         setBusy(true, '分析中…');
         const timer = setInterval(() => setBusy(true, `分析中… ${Math.round((Date.now() - started) / 1000)} 秒`), 1000);
         const ctrl = new AbortController();
-        const timeout = setTimeout(() => ctrl.abort(), 90000);
+        const timeout = setTimeout(() => ctrl.abort(), 240000);
 
         try {
             const res = await fetch(API_ENDPOINT, {
@@ -639,7 +639,7 @@
             toast('報告完成');
         } catch (e) {
             renderError(e.name === 'AbortError' ? '分析逾時' : '網路連線錯誤',
-                e.name === 'AbortError' ? '超過 90 秒沒有回應，請再按一次「一鍵分析」。' : (e.message || '請檢查網路連線。'));
+                e.name === 'AbortError' ? '超過 4 分鐘沒有回應，請再按一次「一鍵分析」。' : (e.message || '請檢查網路連線。'));
             $('#analysisSubTitle').textContent = '';
             setBusy(false, '❌ 失敗');
         } finally {
