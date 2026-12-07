@@ -639,18 +639,50 @@
         setBusy(true, '分析中…');
         const timer = setInterval(() => setBusy(true, `分析中… ${Math.round((Date.now() - started) / 1000)} 秒`), 1000);
         const ctrl = new AbortController();
-        const timeout = setTimeout(() => ctrl.abort(), 240000);
+        const timeout = setTimeout(() => ctrl.abort(), 300000);
 
         try {
             const res = await fetch(API_ENDPOINT, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ prompt: buildPrompt(p), topic: p.context === '性愛' ? 'sex' : 'general' }),
+                body: JSON.stringify({ prompt: buildPrompt(p), topic: p.context === '性愛' ? 'sex' : 'general', stream: true }),
                 signal: ctrl.signal
             });
-            const raw = await res.text();
+            let raw = '';
             let data = null;
-            try { data = JSON.parse(raw); } catch {}
+            if (res.ok && res.body && (res.headers.get('content-type') || '').startsWith('text/plain')) {
+                // 串流：邊收邊顯示，避免長時間沒有資料被網路中斷
+                const reader = res.body.getReader();
+                const dec = new TextDecoder();
+                let lastPaint = 0;
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    raw += dec.decode(value, { stream: true });
+                    const shown = raw.replace(/⁣/g, '');
+                    if (shown.trim() && Date.now() - lastPaint > 400) {
+                        lastPaint = Date.now();
+                        $('#analysisSubTitle').textContent = '撰寫中…';
+                        $('#result').innerHTML = DOMPurify.sanitize(md.makeHtml(shown));
+                    }
+                }
+                raw = raw.replace(/⁣/g, '');
+                const errAt = raw.indexOf('[[ERROR]]');
+                if (errAt >= 0) {
+                    const partial = raw.slice(0, errAt).trim();
+                    if (!partial) {
+                        renderError('分析失敗', raw.slice(errAt + 9));
+                        $('#analysisSubTitle').textContent = '';
+                        setBusy(false, '❌ 失敗');
+                        return;
+                    }
+                    raw = partial;
+                }
+                data = { choices: [{ message: { content: raw } }] };
+            } else {
+                raw = await res.text();
+                try { data = JSON.parse(raw); } catch {}
+            }
 
             if (!res.ok) {
                 const msg = data?.detail || data?.error || `伺服器回應 ${res.status}`;
@@ -680,7 +712,7 @@
             toast('報告完成');
         } catch (e) {
             renderError(e.name === 'AbortError' ? '分析逾時' : '網路連線錯誤',
-                e.name === 'AbortError' ? '超過 4 分鐘沒有回應，請再按一次「一鍵分析」。' : (e.message || '請檢查網路連線。'));
+                e.name === 'AbortError' ? '超過 5 分鐘沒有完成，請再按一次「一鍵分析」。' : (e.message || '請檢查網路連線。'));
             $('#analysisSubTitle').textContent = '';
             setBusy(false, '❌ 失敗');
         } finally {
