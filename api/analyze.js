@@ -57,6 +57,7 @@ function setCors(req, res) {
     }
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Provider');
 }
 
 // 場所氛圍圖：只畫空間，不畫人物（每張約 US$0.04）
@@ -77,6 +78,40 @@ async function venueImage(body, res) {
     } catch (error) {
         console.error('xai image error:', error?.message || error);
         return res.status(500).json({ error: '繪圖失敗', detail: `Grok：${error?.message || '無法連線到繪圖服務。'}` });
+    }
+}
+
+// 串流輸出：邊寫邊傳，並定時送出不可見的心跳字元，避免 AI 思考太久時連線被中斷
+const HEARTBEAT = '⁣';
+async function streamReport(provider, topic, prompt, res) {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('X-Provider', provider.name);
+    res.write(HEARTBEAT);
+    const beat = setInterval(() => res.write(HEARTBEAT), 8000);
+    try {
+        const stream = await provider.client.chat.completions.create({
+            model: provider.model,
+            messages: [
+                { role: 'system', content: provider.system },
+                { role: 'user', content: prompt },
+            ],
+            temperature: topic === 'sex' ? 0.85 : 0.7,
+            max_tokens: provider.name === 'xai' ? 8000 : 3000,
+            stream: true,
+        });
+        for await (const part of stream) {
+            const text = part.choices?.[0]?.delta?.content;
+            if (text) res.write(text);
+        }
+    } catch (error) {
+        console.error(`${provider.name} stream error:`, error?.message || error);
+        res.write(`\n\n[[ERROR]]${provider.name === 'xai' ? 'Grok' : 'OpenAI'}：${error?.message || '無法連線到 AI 服務。'}`);
+    } finally {
+        clearInterval(beat);
+        res.end();
     }
 }
 
@@ -104,6 +139,8 @@ module.exports = async function handler(req, res) {
     if (!provider) {
         return res.status(500).json({ error: '伺服器設定錯誤', detail: '尚未設定 OPENAI_API_KEY（或性愛主題用的 XAI_API_KEY）。' });
     }
+
+    if (body?.stream) return streamReport(provider, topic, prompt, res);
 
     try {
         const completion = await provider.client.chat.completions.create({
