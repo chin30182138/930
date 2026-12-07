@@ -6,6 +6,7 @@
 // 選填：
 //   OPENAI_MODEL    預設 gpt-4o
 //   XAI_MODEL       預設 grok-4.7
+//   XAI_IMAGE_MODEL 預設 grok-imagine-image-2.0（場所氛圍圖）
 
 const OpenAI = require('openai');
 
@@ -58,6 +59,27 @@ function setCors(req, res) {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
 
+// 場所氛圍圖：只畫空間，不畫人物（每張約 US$0.04）
+async function venueImage(body, res) {
+    const venue = typeof body?.venue === 'string' ? body.venue.trim().slice(0, 200) : '';
+    if (!venue) return res.status(400).json({ error: '缺少參數', detail: '沒有場所描述。' });
+    if (!process.env.XAI_API_KEY) return res.status(500).json({ error: '伺服器設定錯誤', detail: '尚未設定 XAI_API_KEY。' });
+    clients.xai ||= new OpenAI({ apiKey: process.env.XAI_API_KEY, baseURL: 'https://api.x.ai/v1' });
+    try {
+        const r = await clients.xai.images.generate({
+            model: process.env.XAI_IMAGE_MODEL || 'grok-imagine-image-2.0',
+            prompt: `Interior photograph of an empty, elegant hotel room: ${venue}. Interior design photography, warm cinematic lighting, high detail. Empty room only: no people, no human figures, no nudity.`,
+        });
+        const d = r.data?.[0];
+        const image = d?.url || (d?.b64_json ? `data:image/png;base64,${d.b64_json}` : '');
+        if (!image) return res.status(502).json({ error: '繪圖失敗', detail: 'Grok 沒有回傳圖片。' });
+        return res.status(200).json({ image });
+    } catch (error) {
+        console.error('xai image error:', error?.message || error);
+        return res.status(500).json({ error: '繪圖失敗', detail: `Grok：${error?.message || '無法連線到繪圖服務。'}` });
+    }
+}
+
 module.exports = async function handler(req, res) {
     setCors(req, res);
 
@@ -68,6 +90,8 @@ module.exports = async function handler(req, res) {
     if (typeof body === 'string') {
         try { body = JSON.parse(body); } catch { body = {}; }
     }
+    if (body?.action === 'venue-image') return venueImage(body, res);
+
     const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
     const topic = body?.topic === 'sex' ? 'sex' : 'general';
 
