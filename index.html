@@ -524,10 +524,11 @@
             t += `性愛主題細節要求: ${d}\n`;
             t += `\n**【性愛研究分析要求】**（雙方皆為成年人、彼此合意，以安全與尊重為前提）：\n`;
             t += `1. 依${p.mode === 'dual' ? '雙方各自' : '此人'}的地支（本質）、六親（角色）、六獸（風格），說明在親密關係中的性格特質與慾望表現。\n`;
-            t += `2. 適合的性愛模式：主導或配合、節奏快慢、前戲長短、重情感或重刺激、喜歡新鮮或穩定，並說明為什麼。\n`;
+            t += `2. 適合的性愛模式：主導或配合、節奏快慢、前戲長短、重情感或重刺激、喜歡新鮮或穩定，並說明為什麼；並具體建議 3～5 種適合此性格的性愛姿勢與節奏安排，逐一說明為什麼適合、怎麼開始、要注意什麼（以文字描述）。\n`;
             t += `3. 約會場所偏好：比較汽車旅館與度假飯店哪一種更合適，具體說明偏好的房型、氛圍、設施（如浴缸、湯屋、景觀、主題佈置）、隱私與預算考量。\n`;
             if (p.mode === 'dual') t += `4. 雙方的契合點與衝突點，以及磨合與溝通建議（含如何談界線與喜好）。\n`;
             t += `${p.mode === 'dual' ? '5' : '4'}. 以 Markdown 表格整理「性格特質｜適合模式｜場所偏好｜注意事項」。\n`;
+            t += `最後在標籤行之前，單獨輸出一行「場所意象：」，用一句話描述最適合${p.mode === 'dual' ? '雙方' : '此人'}的約會房間樣貌，只寫空間、裝潢、光線與景觀，不寫人物。\n`;
             if (d.includes('六獸性愛模式總表')) t += `另外請附上六獸（青龍、朱雀、勾陳、螣蛇、白虎、玄武）各自的性愛模式與場所偏好總表。\n`;
         }
         if (p.mode === 'dual' && (p.context === '銷售話術' || p.context === '性愛')) {
@@ -548,6 +549,12 @@
             tags = tagLine[1].split(/[、,，#\s]+/).map(s => s.trim()).filter(Boolean).slice(0, 8);
             clean = clean.replace(tagLine[0], '').trim();
         }
+        let venue = '';
+        const vLine = clean.match(/^\s*場所意象[：:]\s*(.+)$/m);
+        if (vLine) {
+            venue = vLine[1].trim().slice(0, 200);
+            clean = clean.replace(vLine[0], '').trim();
+        }
         let html = md.makeHtml(clean)
             .replace(/<(p|h[1-6])[^>]*>\s*JSON\s*輸出\s*<\/\1>/gi, '')
             .replace(/<p>\s*<\/p>/gi, '');
@@ -556,7 +563,7 @@
         const m = html.match(/<h[123][^>]*>([\s\S]*?)<\/h[123]>/i);
         if (m && html.indexOf(m[0]) < 200) { title = m[1].replace(/<[^>]+>/g, ''); html = html.replace(m[0], ''); }
 
-        return { html: DOMPurify.sanitize(html), title, tags };
+        return { html: DOMPurify.sanitize(html), title, tags, venue };
     }
 
     function setBusy(on, msg = '') {
@@ -565,6 +572,39 @@
         $('#go').textContent = on ? '分析中…' : '✨ 一鍵分析';
         $('#spinner').classList.toggle('hidden', !on);
         $('#status').textContent = msg;
+    }
+
+    // 場所氛圍圖：按了才畫（每張約 US$0.04），只畫空間不畫人物
+    function renderVenue(venue, p) {
+        if (!venue || p.context !== '性愛') return;
+        $('#result').insertAdjacentHTML('beforeend', `
+            <div class="mt-6 p-4 rounded-xl border border-amber-200 bg-amber-50">
+                <h4>🏨 場所氛圍</h4>
+                <p>${esc(venue)}</p>
+                <button id="venueBtn" class="no-print btn-ghost px-4 py-2 rounded-lg font-semibold">🎨 產生場所氛圍圖（每張約 US$0.04）</button>
+                <div id="venueImg" class="mt-3"></div>
+            </div>`);
+        $('#venueBtn').onclick = async () => {
+            const btn = $('#venueBtn');
+            btn.disabled = true;
+            btn.textContent = '繪製中…約 10–30 秒';
+            try {
+                const res = await fetch(API_ENDPOINT, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'venue-image', venue })
+                });
+                const data = await res.json().catch(() => null);
+                if (!res.ok || !data?.image) throw new Error(data?.detail || data?.error || `伺服器回應 ${res.status}`);
+                $('#venueImg').innerHTML = `<img src="${esc(data.image)}" alt="場所氛圍圖" class="rounded-lg shadow max-w-full">
+                    <p class="text-xs text-slate-500 mt-1 no-print">圖片連結可能會過期，喜歡的話請按右鍵另存。</p>`;
+                btn.textContent = '🔄 再畫一張（每張約 US$0.04）';
+            } catch (e) {
+                $('#venueImg').innerHTML = `<div class="notice notice-error">❌ 繪圖失敗：${esc(e.message)}</div>`;
+                btn.textContent = '🎨 再試一次';
+            }
+            btn.disabled = false;
+        };
     }
 
     function renderError(title, detail) {
@@ -635,6 +675,7 @@
                 ? `<div class="flex flex-wrap gap-2 pb-3 mb-2 border-b border-amber-100">${out.tags.map(t => `<span class="combo-chip text-sm">#${esc(t)}</span>`).join('')}</div>`
                 : '';
             $('#copy').disabled = false;
+            renderVenue(out.venue, p);
             setBusy(false, '✅ 完成');
             toast('報告完成');
         } catch (e) {
